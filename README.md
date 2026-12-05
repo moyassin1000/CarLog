@@ -1,10 +1,6 @@
-# CarLog
-Android car maintenance and expense tracker. Development version 1.0.0+1.
-
-## Build
-Run the Android build workflow in Actions; it creates an Android scaffold using Flutter and uploads a debug APK and a development AAB. The AAB is not a production-signed release.
-Local: Flutter stable, Android SDK, Java 17; run flutter create --platforms=android --org com.moyassin --project-name carlog --no-pub . then add the AdMob test app ID to AndroidManifest as in CI, flutter pub get and flutter run.
-
-## Implemented baseline
-Animated local entry, multiple vehicles, odometer, maintenance/oil/fuel/expense/insurance/inspection records, due date and mileage status in the dashboard, local SQLite persistence, English/Arabic, dark/light themes, test-only AdMob banner.
-No account is required. Cloud login/sync, scheduled OS notifications, export, production ads/consent, and production signing are not yet implemented. No real advertising IDs, credentials, or signing keys are committed.
+# CarLog V1.1 Build 2
+Public Android development repository. Never commit production signing keys, passwords or service-role keys.
+Build with GitHub Actions (ubuntu-latest), debug APK and development AAB. CI creates Android platform files, configures AdMob test ID and notifications.
+Implemented: multi-vehicle SQLite storage, animated entry, Arabic/English, themes, vehicle records for maintenance/oil/fuel/expense/insurance/inspection/tires/battery/trip/accident/parking/tolls/wash/repair/charging/fines, searchable logs, due mileage and date reminders, monthly expense breakdown/budget, approximate fuel economy, vehicle profiles, document import and sharing, CSV and PDF, local JSON backup/restore (records only), optional rewarded test ad, emergency contacts and safety guide.
+Optional Supabase email account and explicit backup upload/restore/delete: apply supabase/setup.sql to a dedicated project and supply SUPABASE_URL and SUPABASE_ANON_KEY at build via --dart-define. Not configured or tested against a live service. This is manual backup, not conflict-resolving sync. Local records are not isolated by cloud login; do not use shared devices for separate accounts.
+Known remaining work: GPS recording/maps, OBD live Bluetooth, AI diagnostics, OCR, encrypted document vault, vehicle photos, widgets, Google sign-in, automatic cloud sync and account deletion, native/interstitial/app-open ads and UMP, Firebase analytics/crash reporting, admin dashboard, purchases, production signing and Play listing. No real ad monetization is enabled. Document files excluded from backup; do not use restore before separately saving attachments. Fuel estimate assumes full tanks. PDF font support varies by device. No production readiness claim.

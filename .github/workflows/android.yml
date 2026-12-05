@@ -31,7 +31,14 @@ jobs:
           s=p.read_text().replace('android:label="carlog"','android:label="CarLog"')
           s=s.replace('<application','<uses-permission android:name="android.permission.INTERNET" />\n    <application',1)
           s=s.replace('</application>','<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713" />\n    </application>')
+          s=s.replace('<application','<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <application',1)
+          s=s.replace('</application>','<receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />\n    <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter></receiver>\n    </application>')
           p.write_text(s)
+          g=Path('android/app/build.gradle.kts')
+          t=g.read_text().replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true',1)
+          t=t.replace('minSdk = flutter.minSdkVersion','minSdk = 23')
+          t+='\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
+          g.write_text(t)
           PY
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
@@ -40,11 +47,11 @@ jobs:
       - run: flutter build appbundle --debug
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.0-Build1-APK
+          name: CarLog-V1.1-Build2-APK
           path: build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.0-Build1-AAB-dev
+          name: CarLog-V1.1-Build2-AAB-dev
           path: build/app/outputs/bundle/debug/app-debug.aab
           retention-days: 7

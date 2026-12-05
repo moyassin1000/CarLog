@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'extras.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
@@ -10,11 +11,13 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
   final db = await openDatabase(p.join(await getDatabasesPath(), 'carlog.db'),
-    version: 1, onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+    version: 2, onUpgrade: (db, old, _) async {if(old<2) await setupExtras(db);}, onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
     onCreate: (db, _) async {
       await db.execute('CREATE TABLE vehicles(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, plate TEXT NOT NULL, odo INTEGER NOT NULL)');
       await db.execute('CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, kind TEXT NOT NULL, title TEXT NOT NULL, day TEXT NOT NULL, odo INTEGER NOT NULL, cost REAL NOT NULL, liters REAL NOT NULL, due TEXT, dueOdo INTEGER, note TEXT NOT NULL)');
+      await setupExtras(db);
     });
+  await initServices();
   runApp(CarLog(db: db, prefs: prefs));
   // Test-only ads; initialization must not block local functionality.
   try { await MobileAds.instance.initialize(); } catch (_) {}
@@ -75,7 +78,7 @@ class _EntryState extends State<Entry> with SingleTickerProviderStateMixin {
     FilledButton.icon(onPressed:busy?null:enter,icon:const Icon(Icons.arrow_forward),label:Text(busy?(widget.ar?'جارٍ الفتح':'Opening…'):(widget.ar?'ابدأ الاستخدام':'Get started'))),
     const SizedBox(height:12),
     Text(widget.ar?'بدون حساب • البيانات على جهازك':'No account • Your data stays on device'),
-  ])))));
+  ]))));
 }
 
 class Garage extends StatefulWidget {
@@ -85,11 +88,12 @@ class Garage extends StatefulWidget {
 }
 class _GarageState extends State<Garage> {
   List<Map<String,Object?>> cars=[], records=[];
+  String search='';
   int? selected; int tab=0; bool loading=true;
-  static const kinds=['maintenance','oil','fuel','expense','insurance','inspection'];
-  static const symbols=[Icons.build,Icons.oil_barrel,Icons.local_gas_station,Icons.payments,Icons.shield,Icons.fact_check];
+  static const kinds=['maintenance','oil','fuel','expense','insurance','inspection','tires','battery','trip','accident','parking','toll','wash','repair','charging','fine'];
+  static const symbols=[Icons.build,Icons.oil_barrel,Icons.local_gas_station,Icons.payments,Icons.shield,Icons.fact_check,Icons.tire_repair,Icons.battery_charging_full,Icons.route,Icons.warning,Icons.local_parking,Icons.toll,Icons.local_car_wash,Icons.handyman,Icons.ev_station,Icons.receipt];
   String tr(String a,String e)=>widget.ar?a:e;
-  String kindName(String k)=>widget.ar?{'maintenance':'صيانة','oil':'تغيير الزيت','fuel':'وقود','expense':'مصروف','insurance':'تأمين','inspection':'فحص وترخيص'}[k]??k:{'maintenance':'Maintenance','oil':'Oil change','fuel':'Fuel','expense':'Expense','insurance':'Insurance','inspection':'Inspection & registration'}[k]??k;
+  String kindName(String k)=>widget.ar?{'maintenance':'صيانة','oil':'تغيير الزيت','fuel':'وقود','expense':'مصروف','insurance':'تأمين','inspection':'فحص وترخيص','tires':'إطارات','battery':'بطارية','trip':'رحلة','accident':'حادث','parking':'مواقف','toll':'رسوم طرق','wash':'غسيل','repair':'إصلاح','charging':'شحن كهربائي','fine':'مخالفة'}[k]??k:{'maintenance':'Maintenance','oil':'Oil change','fuel':'Fuel','expense':'Expense','insurance':'Insurance','inspection':'Inspection & registration','tires':'Tires','battery':'Battery','trip':'Trip','accident':'Accident','parking':'Parking','toll':'Tolls','wash':'Car wash','repair':'Repair','charging':'EV charging','fine':'Fine'}[k]??k;
   String day(DateTime d)=>d.toIso8601String().substring(0,10);
   @override void initState(){super.initState();refresh();}
   Future<void> refresh() async {
@@ -97,14 +101,15 @@ class _GarageState extends State<Garage> {
     final id=c.any((x)=>x['id']==selected)?selected:(c.isEmpty?null:c.first['id'] as int);
     final r=id==null?<Map<String,Object?>>[]:await widget.db.query('records',where:'vehicle=?',whereArgs:[id],orderBy:'day DESC,id DESC');
     if(mounted)setState((){cars=c;selected=id;records=r;loading=false;});
+    await syncReminders(widget.db,widget.ar);
   }
   Map<String,Object?>? get car => cars.where((c)=>c['id']==selected).firstOrNull;
   int get odo => (car?['odo'] as int?)??0;
   void error(Object e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تعذر حفظ البيانات','Unable to save data'))));}
   Future<void> editCar({bool edit=false}) async {
     final form=GlobalKey<FormState>();
-    final name=TextEditingController(text:edit?car?['name'] as String?:null);
-    final plate=TextEditingController(text:edit?car?['plate'] as String?:null);
+    final name=TextEditingController(text:edit ? (car?['name'] as String?) : null);
+    final plate=TextEditingController(text:edit ? (car?['plate'] as String?) : null);
     final km=TextEditingController(text:edit?odo.toString():'0');
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(edit?tr('تعديل السيارة','Edit vehicle'):tr('إضافة سيارة','Add vehicle')),content:Form(key:form,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       TextFormField(controller:name,decoration:InputDecoration(labelText:tr('اسم وموديل السيارة','Vehicle name & model')),validator:(v)=>v==null||v.trim().isEmpty?tr('مطلوب','Required'):null),
@@ -133,12 +138,12 @@ class _GarageState extends State<Garage> {
       ListTile(contentPadding:EdgeInsets.zero,title:Text(tr('التاريخ','Date')),subtitle:Text(day(date)),trailing:const Icon(Icons.calendar_today),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:date,firstDate:DateTime(1980),lastDate:DateTime.now());if(d!=null)change(()=>date=d);}),
       TextFormField(controller:km,keyboardType:TextInputType.number,validator:(v)=>validNum(v,integer:true),decoration:InputDecoration(labelText:tr('الكيلومترات','Odometer (km)'))),
       TextFormField(controller:cost,keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>validNum(v),decoration:InputDecoration(labelText:tr('التكلفة','Cost'))),
-      if(kind=='fuel')TextFormField(controller:liters,keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>validNum(v),decoration:InputDecoration(labelText:tr('اللترات','Liters'))),
+      if(kind=='fuel'||kind=='charging')TextFormField(controller:liters,keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>validNum(v),decoration:InputDecoration(labelText:kind=='charging'?tr('كيلوواط ساعة','kWh'):tr('اللترات','Liters'))),
       ListTile(contentPadding:EdgeInsets.zero,title:Text(tr('موعد التجديد / الصيانة','Next due date')),subtitle:Text(due==null?tr('غير محدد','Not set'):day(due!)),trailing:IconButton(icon:const Icon(Icons.clear),onPressed:()=>change(()=>due=null)),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:due??DateTime.now(),firstDate:DateTime(1980),lastDate:DateTime(2100));if(d!=null)change(()=>due=d);}),
       TextFormField(controller:dueKm,keyboardType:TextInputType.number,validator:(v){final err=validNum(v,integer:true,optional:true);if(err!=null)return err;final n=int.tryParse(v??'');final current=int.tryParse(km.text);return n!=null&&current!=null&&n<=current?tr('يجب أن يتجاوز العداد المسجل','Must exceed recorded mileage'):null;},decoration:InputDecoration(labelText:tr('عداد الصيانة القادمة (اختياري)','Next due km (optional)'))),
       TextFormField(controller:note,decoration:InputDecoration(labelText:tr('ملاحظات','Notes'))),
     ]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel'))),FilledButton(onPressed:(){if(form.currentState!.validate())Navigator.pop(ctx,true);},child:Text(tr('حفظ','Save')))])));
-    if(ok==true){try{final mileage=int.parse(km.text);final data={'vehicle':vehicle,'kind':kind,'title':title.text.trim(),'day':day(date),'odo':mileage,'cost':double.parse(cost.text),'liters':kind=='fuel'?double.parse(liters.text):0.0,'due':due==null?null:day(due!),'dueOdo':int.tryParse(dueKm.text),'note':note.text.trim()};await widget.db.transaction((txn)async{if(old==null){await txn.insert('records',data);}else{await txn.update('records',data,where:'id=? AND vehicle=?',whereArgs:[old['id'],vehicle]);}await txn.rawUpdate('UPDATE vehicles SET odo=MAX(odo,?) WHERE id=?',[mileage,vehicle]);});await refresh();}catch(e){error(e);}}
+    if(ok==true){try{final mileage=int.parse(km.text);final data={'vehicle':vehicle,'kind':kind,'title':title.text.trim(),'day':day(date),'odo':mileage,'cost':double.parse(cost.text),'liters':(kind=='fuel'||kind=='charging')?double.parse(liters.text):0.0,'due':due==null?null:day(due!),'dueOdo':int.tryParse(dueKm.text),'note':note.text.trim()};await widget.db.transaction((txn)async{if(old==null){await txn.insert('records',data);}else{await txn.update('records',data,where:'id=? AND vehicle=?',whereArgs:[old['id'],vehicle]);}await txn.rawUpdate('UPDATE vehicles SET odo=MAX(odo,?) WHERE id=?',[mileage,vehicle]);});await refresh();}catch(e){error(e);}}
     for(final c in [title,cost,km,liters,dueKm,note]){c.dispose();}
   }
   Future<void> remove(Map<String,Object?> row) async{
@@ -151,7 +156,7 @@ class _GarageState extends State<Garage> {
   Widget row(Map<String,Object?> r)=>Card(child:ListTile(
     leading:CircleAvatar(child:Icon(symbols[kinds.indexOf(r['kind'] as String)])),
     title:Text((r['title'] as String).isEmpty?kindName(r['kind'] as String):r['title'] as String),
-    subtitle:Text([r['day'], '${r['odo']} km',if(r['due']!=null) '${tr('موعد','Due')}: ${r['due']}',if(r['dueOdo']!=null) '${r['dueOdo']} km',if((r['note'] as String).isNotEmpty)r['note']].join(' • ')),
+    subtitle:Text([r['day'], '${r['cost']}', if(r['kind']=='fuel'||r['kind']=='charging') '${r['liters']}', '${r['odo']} km',if(r['due']!=null) '${tr('موعد','Due')}: ${r['due']}',if(r['dueOdo']!=null) '${r['dueOdo']} km',if((r['note'] as String).isNotEmpty)r['note']].join(' • ')),
     trailing:PopupMenuButton<String>(onSelected:(v){if(v=='edit'){addRecord(r['kind'] as String,old:r);}else{remove(r);}},itemBuilder:(_)=>[PopupMenuItem(value:'edit',child:Text(tr('تعديل','Edit'))),PopupMenuItem(value:'delete',child:Text(tr('حذف','Delete')))]),
     onTap:()=>addRecord(r['kind'] as String,old:r),
   ));
@@ -159,33 +164,34 @@ class _GarageState extends State<Garage> {
     final now=day(DateTime.now()).substring(0,7);
     final month=records.where((r)=>(r['day'] as String).startsWith(now));
     final latest=<String,Map<String,Object?>>{};
-    for(final r in records){latest.putIfAbsent(r['kind'] as String,()=>r);}
+    for(final r in records){latest.putIfAbsent(reminderKey(r),()=>r);}
     final due=latest.values.where((r)=>r['due']!=null||r['dueOdo']!=null).toList();
-    final filtered=records.where((r)=>tab==1?['maintenance','oil','insurance','inspection'].contains(r['kind']):tab==2?r['kind']=='fuel':tab==3?true:false).toList();
+    final filtered=records.where((r)=>tab==1?['maintenance','oil','insurance','inspection','tires','battery','repair'].contains(r['kind']):tab==2?r['kind']=='fuel':tab==3?true:false).where((r)=>search.isEmpty||r.values.join(' ').toLowerCase().contains(search.toLowerCase())).toList();
     return Scaffold(appBar:AppBar(title:const Text('CarLog',style:TextStyle(fontWeight:FontWeight.w800)),actions:[IconButton(tooltip:tr('اللغة','Language'),onPressed:widget.onLanguage,icon:const Icon(Icons.translate)),IconButton(tooltip:tr('المظهر','Theme'),onPressed:widget.onTheme,icon:Icon(widget.dark?Icons.light_mode:Icons.dark_mode))]),
       body:loading?const Center(child:CircularProgressIndicator()):Column(children:[
         if(cars.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[Expanded(child:DropdownButton<int>(isExpanded:true,value:selected,items:cars.map((c)=>DropdownMenuItem(value:c['id'] as int,child:Text(c['name'] as String,overflow:TextOverflow.ellipsis))).toList(),onChanged:(v){selected=v;refresh();})),IconButton(onPressed:()=>editCar(edit:true),icon:const Icon(Icons.edit)),IconButton(onPressed:()=>editCar(),icon:const Icon(Icons.add_circle_outline))])),
         Expanded(child:cars.isEmpty?Center(child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.directions_car,size:80),Text(tr('أضف سيارتك الأولى','Add your first vehicle')),const SizedBox(height:16),FilledButton.icon(onPressed:()=>editCar(),icon:const Icon(Icons.add),label:Text(tr('إضافة سيارة','Add vehicle')))])):ListView(padding:const EdgeInsets.all(12),children:[
-          if(tab==0)...[
+          if(tab==4)...[ToolsPanel(db:widget.db,vehicle:selected!,ar:widget.ar,records:records,car:car!,onChanged:refresh)]else if(tab==0)...[
             Text(car?['name'] as String? ?? '',style:Theme.of(context).textTheme.headlineSmall),
             Text(car?['plate'] as String? ?? ''),
             Row(children:[Expanded(child:summary(tr('العداد','Odometer'),'$odo km',Icons.speed)),Expanded(child:summary(tr('مصروفات الشهر','Monthly cost'),total(month).toStringAsFixed(2),Icons.account_balance_wallet))]),
             Row(children:[Expanded(child:summary(tr('سجلات الصيانة','Service records'),records.where((r)=>['maintenance','oil'].contains(r['kind'])).length.toString(),Icons.build)),Expanded(child:summary(tr('مواعيد مستحقة','Due items'),due.where(overdue).length.toString(),Icons.notifications_active))]),
             const SizedBox(height:8),Text(tr('المواعيد القادمة','Upcoming reminders'),style:Theme.of(context).textTheme.titleLarge),
             if(due.isEmpty)Text(tr('أضف موعد صيانة أو تجديد','Add a service or renewal due date')),
-            for(final r in due)Card(child:ListTile(leading:Icon(overdue(r)?Icons.warning:Icons.event_available,color:overdue(r)?Colors.orange:null),title:Text(kindName(r['kind'] as String)),subtitle:Text([if(r['due']!=null)r['due'],if(r['dueOdo']!=null)'${r['dueOdo']} km'].join(' • ')),trailing:Text(overdue(r)?tr('مستحق','Due'):tr('قادم','Upcoming')))),
+            for(final r in due)Card(child:ListTile(leading:Icon(overdue(r)?Icons.warning:Icons.event_available,color:overdue(r)?Colors.orange:null),title:Text((r['title'] as String).isEmpty?kindName(r['kind'] as String):r['title'] as String),subtitle:Text([if(r['due']!=null)r['due'],if(r['dueOdo']!=null)'${r['dueOdo']} km'].join(' • ')),trailing:Text(overdue(r)?tr('مستحق','Due'):tr('قادم','Upcoming')))),
           ]else...[
+            TextField(onChanged:(v)=>setState(()=>search=v),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:tr('بحث في السجلات','Search records'))),
             if(tab==3)summary(tr('إجمالي المصروفات','Total expenses'),total(records).toStringAsFixed(2),Icons.payments),
             if(tab==2)summary(tr('إجمالي الوقود (لتر)','Total fuel (L)'),filtered.fold<double>(0,(s,r)=>s+(r['liters'] as num).toDouble()).toStringAsFixed(1),Icons.local_gas_station),
             if(filtered.isEmpty)Padding(padding:const EdgeInsets.all(24),child:Text(tr('لا توجد سجلات بعد','No records yet'),textAlign:TextAlign.center)),
             for(final r in filtered)row(r),
           ],
         ])),
-        const TestBanner(),
+        if(tab!=4 && cars.isNotEmpty) const TestBanner(),
       ]),
-      floatingActionButton:cars.isEmpty?null:FloatingActionButton.extended(onPressed:()=>addRecord(tab==2?'fuel':tab==3?'expense':'maintenance'),icon:const Icon(Icons.add),label:Text(tr('إضافة سجل','Add record'))),
-      bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:[
-        NavigationDestination(icon:const Icon(Icons.dashboard),label:tr('الرئيسية','Home')),NavigationDestination(icon:const Icon(Icons.build),label:tr('الصيانة','Service')),NavigationDestination(icon:const Icon(Icons.local_gas_station),label:tr('الوقود','Fuel')),NavigationDestination(icon:const Icon(Icons.payments),label:tr('المصروفات','Expenses')),
+      floatingActionButton:cars.isEmpty||tab==4?null:FloatingActionButton.extended(onPressed:()=>addRecord(tab==2?'fuel':tab==3?'expense':'maintenance'),icon:const Icon(Icons.add),label:Text(tr('إضافة سجل','Add record'))),
+      bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState((){tab=i;search='';}),destinations:[
+        NavigationDestination(icon:const Icon(Icons.dashboard),label:tr('الرئيسية','Home')),NavigationDestination(icon:const Icon(Icons.build),label:tr('الصيانة','Service')),NavigationDestination(icon:const Icon(Icons.local_gas_station),label:tr('الوقود','Fuel')),NavigationDestination(icon:const Icon(Icons.payments),label:tr('المصروفات','Expenses')),NavigationDestination(icon:const Icon(Icons.more_horiz),label:tr('المزيد','More')),
       ]));
   }
 }
