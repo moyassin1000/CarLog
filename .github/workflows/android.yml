@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: carlog-android-${{ github.ref }}
   cancel-in-progress: true
@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -53,7 +55,6 @@ jobs:
               styles.write_text(x)
           g=Path('android/app/build.gradle.kts')
           t=g.read_text().replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true',1)
-          t=t.replace('compileSdk = flutter.compileSdkVersion','compileSdk = 36')
           t=t.replace('minSdk = flutter.minSdkVersion','minSdk = 23')
           t+='\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
           g.write_text(t)
@@ -61,7 +62,18 @@ jobs:
       - run: flutter pub get
       - name: Align Android plugin compile SDK
         run: |
-          sdkmanager "platforms;android-36"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ ! -f "$SDK_ROOT/platforms/android-36/android.jar" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+            if [ -z "$SDKMANAGER" ]; then
+              SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -path '*/bin/sdkmanager' 2>/dev/null | sort -V | tail -n 1)"
+            fi
+            if [ -z "$SDKMANAGER" ]; then
+              echo "SDK command line tools not found; Gradle will install missing platform using its configured SDK."
+            else
+              "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36"
+            fi
+          fi
           python3 - <<'PY'
           import json,re
           from pathlib import Path
@@ -86,13 +98,24 @@ jobs:
       - run: flutter build apk --debug
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.3.2-Build7-APK
+          name: CarLog-V1.3.3-Build8-APK
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Publish direct APK prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-debug.apk CarLog-V1.3.3-Build8.apk
+          sha256sum CarLog-V1.3.3-Build8.apk > CarLog-V1.3.3-Build8.apk.sha256
+          if gh release view v1.3.3-build8 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v1.3.3-build8 CarLog-V1.3.3-Build8.apk CarLog-V1.3.3-Build8.apk.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create v1.3.3-build8 CarLog-V1.3.3-Build8.apk CarLog-V1.3.3-Build8.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CarLog V1.3.3 Build 8 (test APK)" --notes "Debug-signed Android test build. Test advertising only. Not a production Play Store release." --prerelease
+          fi
       - run: flutter build appbundle --debug
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.3.2-Build7-AAB-dev
+          name: CarLog-V1.3.3-Build8-AAB-dev
           path: build/app/outputs/bundle/debug/app-debug.aab
           retention-days: 7

@@ -19,3 +19,6 @@ Fix for Build 5 Android Gradle configuration failure (`google_mobile_ads-5.3.1/a
 
 ## V1.3.2 Build 7
 Build 6 resolved the earlier Google Mobile Ads Gradle failure but file_picker compiled with Android API 34 while flutter_plugin_android_lifecycle requires API 36. CI installs Android platform 36 and aligns explicit older plugin compile SDK settings; minSdk and targetSdk remain unchanged. All analysis and tests stay enabled. APK artifact uploads before AAB. Pending CI verification.
+
+## V1.3.3 Build 8
+Build 7 stopped because sdkmanager was not in PATH. CI now locates the executable via the Android SDK root, skips installation when API 36 is already present, and retains the Flutter default app compile SDK. After a verified APK build and tests, CI publishes the debug APK and SHA-256 file as a GitHub prerelease for direct download without ZIP. This is a public test build, not a production signed release. CI verification pending.
