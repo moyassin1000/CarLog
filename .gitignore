@@ -9,3 +9,8 @@ android/
 *.keystore
 key.properties
 .env
+
+*.p12
+*.pfx
+signing-password.txt
+*.keystore.base64

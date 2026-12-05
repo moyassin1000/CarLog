@@ -1,0 +1,8 @@
+# Permanent CarLog Android signing
+Application ID: com.moyassin.carlog (unchanged).
+Version: 1.4.1+10.
+Expected certificate SHA-256: f82b9ecfb5e3bfa96e968c9478d0242ebbf3b8d837f73ccbb4b1e12baccc9424.
+Set repository Actions secrets CARLOG_KEYSTORE_BASE64 (base64 of the exact PKCS12 bytes) and CARLOG_KEYSTORE_PASSWORD (store and key password). Alias: carlog. Use the owner-only setup kit or GitHub CLI. Never commit key or password, post them in issues, or expose them in logs.
+Every CI build requires these secrets, validates the certificate, signs a release APK and AAB, verifies APK with apksigner and AAB with jarsigner/keytool, publishes only after both verify. Missing/wrong key fails closed; no debug fallback. Keep the package ID and increment pubspec versionCode each update.
+This certificate is the upload key if Google manages the Play app signing key. Direct APK updates work with this key; Google Play updates use the Play app signing key, which may differ. To use the same certificate across direct and Play installs, configure Play App Signing to import the same owner-controlled app signing key at first registration (via the Play Console encrypted export process), or distribute the Play-signed universal APK instead. Prefer Google-managed app signing and a separate upload key for security. Prior debug builds use another certificate: back up records and attachments before replacing them. If already registered with Play, do not replace the existing key with a new one.
+Signed binaries do not guarantee Play approval; verify target API, Data safety, privacy policy, testing and ad compliance separately. AdMob remains test-only until production setup.

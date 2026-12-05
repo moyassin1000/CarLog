@@ -25,3 +25,6 @@ Build 7 stopped because sdkmanager was not in PATH. CI now locates the executabl
 
 ## V1.4.0 Build 9
 New Material 3 visual system, gradient vehicle dashboard, quick action grid, categorized expandable tools, filters by category and month, EV/fuel separation, service interval calculator, trip/fuel/tire pressure calculators and per-vehicle persisted travel checklist. AdMob centralized identifiers via build defines, test-only debug builds, guarded live release mode, UMP consent, safer placements, optional rewarded summary and configuration guide in docs/ADMOB.md. Public CI remains debug/test only. Production signing and AdMob account configuration still required. No new paid services enabled. Hardware and usability testing pending.
+
+## V1.4.1 Build 10 — permanent release signing
+CI requires owner-controlled signing secrets, pins the public certificate SHA-256, builds release APK and AAB, verifies both and publishes versioned files directly. No debug fallback. See docs/SIGNING.md. No private key committed. Owner must install signing secrets; no signed build verified yet. Build 9 remains a debug test build.

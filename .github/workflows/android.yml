@@ -16,6 +16,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Require permanent signing secrets
+        env:
+          KEY_B64: ${{ secrets.CARLOG_KEYSTORE_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.CARLOG_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEY_B64" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Configure permanent CarLog signing secrets. See docs/SIGNING.md. No debug fallback."
+            exit 1
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -57,6 +66,22 @@ jobs:
           t=g.read_text().replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true',1)
           t=t.replace('minSdk = flutter.minSdkVersion','minSdk = 23')
           t+='\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
+          signing = """
+              signingConfigs {
+                  create("release") {
+                      storeFile = file(System.getenv("CARLOG_KEYSTORE_PATH") ?: "missing-release-key.p12")
+                      storePassword = System.getenv("CARLOG_KEYSTORE_PASSWORD")
+                      keyAlias = "carlog"
+                      keyPassword = System.getenv("CARLOG_KEYSTORE_PASSWORD")
+                      storeType = "PKCS12"
+                  }
+              }
+
+          """
+          if 'buildTypes {' not in t or 'signingConfig = signingConfigs.getByName("debug")' not in t:
+              raise SystemExit("Unexpected Flutter scaffold: refusing to guess signing configuration")
+          t=t.replace('buildTypes {',signing+'    buildTypes {',1)
+          t=t.replace('signingConfig = signingConfigs.getByName("debug")','signingConfig = signingConfigs.getByName("release")')
           g.write_text(t)
           PY
       - run: flutter pub get
@@ -95,27 +120,67 @@ jobs:
           PY
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
-      - run: flutter build apk --debug
+      - name: Build and verify signed APK and AAB
+        env:
+          CARLOG_KEYSTORE_BASE64: ${{ secrets.CARLOG_KEYSTORE_BASE64 }}
+          CARLOG_KEYSTORE_PASSWORD: ${{ secrets.CARLOG_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export CARLOG_KEYSTORE_PATH="$RUNNER_TEMP/carlog-release.p12"
+          trap 'rm -f "$CARLOG_KEYSTORE_PATH" "$RUNNER_TEMP/carlog-cert.der"' EXIT
+          printf '%s' "$CARLOG_KEYSTORE_BASE64" | base64 --decode > "$CARLOG_KEYSTORE_PATH"
+          unset CARLOG_KEYSTORE_BASE64
+          keytool -exportcert -alias carlog -storetype PKCS12 -keystore "$CARLOG_KEYSTORE_PATH" -storepass:env CARLOG_KEYSTORE_PASSWORD -file "$RUNNER_TEMP/carlog-cert.der"
+          expected="$(tr -d '[:space:]' < platform/android/signing-cert.sha256 | tr '[:upper:]' '[:lower:]')"
+          actual="$(sha256sum "$RUNNER_TEMP/carlog-cert.der" | cut -d' ' -f1)"
+          [ "$actual" = "$expected" ] || { echo "::error::Signing key fingerprint mismatch; refusing to build."; exit 1; }
+          flutter build apk --release
+          flutter build appbundle --release
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          aab=build/app/outputs/bundle/release/app-release.aab
+          test -s "$apk"
+          test -s "$aab"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apk-verify.txt"
+          apk_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/apk-verify.txt" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
+          [ "$apk_cert" = "$expected" ] || { echo "::error::APK signature mismatch"; exit 1; }
+          jarsigner -verify "$aab" > "$RUNNER_TEMP/aab-verify.txt"
+          grep -q 'jar verified.' "$RUNNER_TEMP/aab-verify.txt"
+          aab_cert="$(keytool -printcert -jarfile "$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
+          [ "$aab_cert" = "$expected" ] || { echo "::error::AAB signature mismatch"; exit 1; }
+          echo "Both release signatures verified: $expected"
+          version="$(sed -n 's/^version: //p' pubspec.yaml)"
+          version_name="${version%+*}"
+          version_code="${version##*+}"
+          [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$version_code" =~ ^[0-9]+$ ]]
+          stem="CarLog-V$version_name-Build$version_code"
+          tag="v$version_name-build$version_code-signed"
+          mkdir -p dist
+          cp "$apk" "dist/$stem.apk"
+          cp "$aab" "dist/$stem.aab"
+          (cd dist && sha256sum "$stem.apk" "$stem.aab" > SHA256SUMS.txt)
+          echo "CARLOG_STEM=$stem" >> "$GITHUB_ENV"
+          echo "CARLOG_TAG=$tag" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.4.0-Build9-APK
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: ${{ env.CARLOG_STEM }}-signed
+          path: dist/
           if-no-files-found: error
           retention-days: 7
-      - name: Publish direct APK prerelease
+      - name: Publish verified signed binaries
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          cp build/app/outputs/flutter-apk/app-debug.apk CarLog-V1.4.0-Build9.apk
-          sha256sum CarLog-V1.4.0-Build9.apk > CarLog-V1.4.0-Build9.apk.sha256
-          if gh release view v1.4.0-build9 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v1.4.0-build9 CarLog-V1.4.0-Build9.apk CarLog-V1.4.0-Build9.apk.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          set -euo pipefail
+          if gh release view "$CARLOG_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            existing="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$CARLOG_TAG" --jq '.object.sha')"
+            [ "$existing" = "$GITHUB_SHA" ] || { echo "::error::Version already published for a different commit; increment versionCode"; exit 1; }
+            gh release upload "$CARLOG_TAG" "dist/$CARLOG_STEM.apk" "dist/$CARLOG_STEM.aab" dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create v1.4.0-build9 CarLog-V1.4.0-Build9.apk CarLog-V1.4.0-Build9.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CarLog V1.4.0 Build 9 (test APK)" --notes "Debug-signed Android test build. Test advertising only. Not a production Play Store release." --prerelease
+            gh release create "$CARLOG_TAG" "dist/$CARLOG_STEM.apk" "dist/$CARLOG_STEM.aab" dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$CARLOG_STEM (signed release)" --notes "Release APK and AAB verified against the permanent CarLog certificate. Test ads only; Play approval is separate." --prerelease
           fi
-      - run: flutter build appbundle --debug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CarLog-V1.4.0-Build9-AAB-dev
-          path: build/app/outputs/bundle/debug/app-debug.aab
-          retention-days: 7
