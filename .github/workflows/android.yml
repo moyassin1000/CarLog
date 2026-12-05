@@ -1,0 +1,50 @@
+name: CarLog Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: carlog-android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Generate Android platform files
+        run: |
+          flutter create --platforms=android --org com.moyassin --project-name carlog --no-pub "$RUNNER_TEMP/carlog_scaffold"
+          cp -r "$RUNNER_TEMP/carlog_scaffold/android" .
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/src/main/AndroidManifest.xml')
+          s=p.read_text().replace('android:label="carlog"','android:label="CarLog"')
+          s=s.replace('<application','<uses-permission android:name="android.permission.INTERNET" />\n    <application',1)
+          s=s.replace('</application>','<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713" />\n    </application>')
+          p.write_text(s)
+          PY
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      - run: flutter build apk --debug
+      - run: flutter build appbundle --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CarLog-V1.0-Build1-APK
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CarLog-V1.0-Build1-AAB-dev
+          path: build/app/outputs/bundle/debug/app-debug.aab
+          retention-days: 7
