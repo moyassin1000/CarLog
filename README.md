@@ -7,3 +7,6 @@ Known remaining work: GPS recording/maps, OBD live Bluetooth, AI diagnostics, OC
 
 ## V1.2 Build 3
 Added foreground GPS recording with route sketch and saved endpoints/distance, optional device authentication at startup and document sharing, AES-GCM encryption for newly imported attachments using device secure storage, Latin-script OCR camera/gallery, Bluetooth Classic ELM327 read-only raw data via native channel, home-screen widget showing odometer/due count, test native/interstitial/app-open ad controls (app-open off by default), optional Google OAuth callback for configured Supabase. Existing attachments are not migrated; backups exclude attachments and encryption key. Device lock is not a replacement for OS security. GPS stops on background, no full route persistence or background tracking; OBD has no live streaming or BLE/Wi-Fi; OCR does not support Arabic script. Google sign-in must be enabled and redirect allowlisted; not tested on a deployed project. Ad configuration is local test-only, not production UMP or remote control. Source must pass CI and hardware tests before release.
+
+## V1.2.1 Build 4
+Pins image 4.10.0 and pdf 3.11.3 to avoid the image 4.11.0/older archive decodeLazy compiler failure. Mocks shared preferences in entry test. This correction is pending CI verification.
