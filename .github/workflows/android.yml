@@ -63,11 +63,11 @@ jobs:
       - run: flutter build appbundle --debug
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.2.1-Build4-APK
+          name: CarLog-V1.3-Build5-APK
           path: build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.2.1-Build4-AAB-dev
+          name: CarLog-V1.3-Build5-AAB-dev
           path: build/app/outputs/bundle/debug/app-debug.aab
           retention-days: 7

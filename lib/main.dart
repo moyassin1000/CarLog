@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'extras.dart';
 import 'advanced.dart';
+import 'commercial.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
@@ -22,7 +24,7 @@ Future<void> main() async {
   await AdControls.init();
   runApp(CarLog(db: db, prefs: prefs));
   // Test-only ads; initialization must not block local functionality.
-  try { await MobileAds.instance.initialize(); AdControls.preload(); AdControls.preloadOpen(); } catch (_) {}
+  try { await refreshConsent(); if(cloudReady)await AdControls.loadRemote(); if(canShowAds){await MobileAds.instance.initialize(); AdControls.preload(); AdControls.preloadOpen();} } catch (_) {}
 }
 
 class CarLog extends StatefulWidget {
@@ -109,6 +111,7 @@ class _GarageState extends State<Garage> {
     final selectedCar=c.where((x)=>x['id']==id).firstOrNull;
     final dueCount=r.where((x){final k=x['dueOdo'] as int?;final d=DateTime.tryParse(x['due'] as String? ?? '');return (k!=null&&k<=((selectedCar?['odo'] as int?)??0))||(d!=null&&!d.isAfter(DateTime.now()));}).length;
     await updateHomeWidget((selectedCar?['odo'] as int?)??0,dueCount);
+    if(cloudReady)unawaited(SafeBackup.push(widget.db));
   }
   Map<String,Object?>? get car => cars.where((c)=>c['id']==selected).firstOrNull;
   int get odo => (car?['odo'] as int?)??0;
@@ -194,7 +197,7 @@ class _GarageState extends State<Garage> {
             for(int i=0;i<filtered.length;i++)... [row(filtered[i]),if((i+1)%8==0 && AdControls.enabled && AdControls.native)const InlineNative()],
           ],
         ])),
-        if(tab!=4 && cars.isNotEmpty && AdControls.enabled) const TestBanner(),
+        if(tab!=4 && cars.isNotEmpty && AdControls.enabled && canShowAds) const TestBanner(),
       ]),
       floatingActionButton:cars.isEmpty||tab==4?null:FloatingActionButton.extended(onPressed:()=>addRecord(tab==2?'fuel':tab==3?'expense':'maintenance'),icon:const Icon(Icons.add),label:Text(tr('إضافة سجل','Add record'))),
       bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i){final old=tab;setState((){tab=i;search='';});if(old!=i&&i==0&&cars.isNotEmpty)AdControls.transition();},destinations:[

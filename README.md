@@ -10,3 +10,6 @@ Added foreground GPS recording with route sketch and saved endpoints/distance, o
 
 ## V1.2.1 Build 4
 Pins image 4.10.0 and pdf 3.11.3 to avoid the image 4.11.0/older archive decodeLazy compiler failure. Mocks shared preferences in entry test. This correction is pending CI verification.
+
+## V1.3 Build 5
+Fixes PDF dependency resolution by using image 4.5.4 (pdf 3.11.3 requires image <4.6). Adds UMP privacy controls (test ads only), optional remote ad flags and admin page, opt-in automatic one-way backup with revision checking (requires empty remote backup, not full bidirectional sync), AI diagnosis client and disabled-by-default server function, authenticated account deletion function. Apply optional-commercial.sql, deploy the two functions and configure a dedicated CarLog project before enabling. AI endpoint requires explicit server credentials, budgets and rate limits; never enable unrestricted production AI. No project deployed, no API keys or paid services configured. Firebase Analytics/Crashlytics, verified Play Billing, production signing and full bidirectional synchronization remain pending. Build verification required.

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'advanced.dart';
+import 'commercial.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -69,7 +70,7 @@ class AdsManager {
   static DateTime? last;
   static final List<DateTime> history=[];
   static Future<bool> reward() async{
-    if(showing||!AdControls.enabled||!AdControls.reward||AdControls.busy)return false;
+    if(!canShowAds||showing||!AdControls.enabled||!AdControls.reward||AdControls.busy)return false;
     AdControls.busy=true;
     showing=true;
     final c=Completer<bool>();bool earned=false;
@@ -178,11 +179,13 @@ class _ToolsPanelState extends State<ToolsPanel>{
     if(choice=='google'){await client.auth.signInWithOAuth(OAuthProvider.google,redirectTo:'com.moyassin.carlog://login-callback');return;}
     if(choice=='signup'){await client.auth.signUp(email:e,password:pw);message(tr('راجع بريدك لتأكيد الحساب','Check email to confirm account'));}
     if(choice=='login'){await client.auth.signInWithPassword(email:e,password:pw);message(tr('تم تسجيل الدخول','Signed in'));}
-    if(choice=='logout')await client.auth.signOut();
+    if(choice=='logout'){await SafeBackup.disable();await client.auth.signOut();}
     final user=client.auth.currentUser;
     if(user==null)return;
+    if(choice=='upload')await SafeBackup.disable();
     if(choice=='upload'&&await confirm(tr('رفع بيانات السيارات والسجلات إلى حسابك السحابي؟','Upload your vehicle and record data to your cloud account?'))){await client.from('carlog_backups').upsert({'user_id':user.id,'payload':await snapshot(),'updated_at':DateTime.now().toUtc().toIso8601String()});message(tr('تم رفع النسخة','Uploaded'));}
-    if(choice=='restore'){final r=await client.from('carlog_backups').select('payload').eq('user_id',user.id).maybeSingle();if(r!=null)await restore(Map<String,dynamic>.from(r['payload'] as Map));else message(tr('لا توجد نسخة','No backup'));}
+    if(choice=='restore'){await SafeBackup.disable();final r=await client.from('carlog_backups').select('payload').eq('user_id',user.id).maybeSingle();if(r!=null)await restore(Map<String,dynamic>.from(r['payload'] as Map));else message(tr('لا توجد نسخة','No backup'));}
+    if(choice=='erase')await SafeBackup.disable();
     if(choice=='erase'&&await confirm(tr('حذف النسخة السحابية؟','Delete cloud backup?'))){await client.from('carlog_backups').delete().eq('user_id',user.id);}
   }
   Widget option(IconData icon,String a,String e,Future<void> Function() action)=>ListTile(leading:Icon(icon),title:Text(tr(a,e)),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>run(action));
@@ -226,6 +229,24 @@ class _ToolsPanelState extends State<ToolsPanel>{
       option(Icons.backup,'نسخة احتياطية محلية للسجلات','Local records backup',()async{await shareFile('CarLog-backup.json',utf8.encode(jsonEncode(await snapshot())));}),
       option(Icons.restore,'استعادة نسخة احتياطية','Restore backup',restoreFile),
       if(cloudReady)option(Icons.cloud,'الحساب والنسخ السحابي','Account and cloud backup',cloud),
+      option(Icons.privacy_tip,'خيارات خصوصية الإعلانات','Ad privacy options',()async{final ok=await privacyOptions();message(ok?tr('تم تحديث الخيارات','Options updated'):tr('لا توجد خيارات متاحة حالياً','No options currently available'));}),
+      if(cloudReady)option(Icons.sync,'النسخ السحابي التلقائي','Automatic cloud backup',()async{
+        final s=await SafeBackup.status();
+        if(s!='off'){await SafeBackup.disable();message(tr('تم إيقاف النسخ التلقائي','Auto backup disabled'));return;}
+        if(!await confirm(tr('رفع السجلات تلقائياً إلى حسابك؟ يشترط عدم وجود نسخة سحابية سابقة. المستندات غير مشمولة.','Automatically upload records to your account? Requires no existing cloud backup. Attachments excluded.')))return;
+        await SafeBackup.enable(widget.db);message(tr('النسخ التلقائي مفعل؛ راجع حالة الاتصال','Auto backup enabled; check connection status'));
+      }),
+      if(cloudReady)option(Icons.smart_toy,'مساعد الأعطال AI','AI diagnostic assistant',()async{
+        final controller=TextEditingController();
+        final input=await showDialog<String>(context:context,builder:(c)=>AlertDialog(title:Text(tr('وصف المشكلة','Describe the symptom')),content:Column(mainAxisSize:MainAxisSize.min,children:[Text(tr('سيُرسل النص لخدمة خارجية. لا تدخل بيانات شخصية. ليس تشخيصاً مؤكداً.','Text is sent to an external service. Do not enter personal data. Not a confirmed diagnosis.')),TextField(controller:controller,maxLength:1200,maxLines:4)]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:Text(tr('إلغاء','Cancel'))),FilledButton(onPressed:()=>Navigator.pop(c,controller.text),child:Text(tr('إرسال','Send')))]));
+        controller.dispose();if(input==null||input.trim().isEmpty)return;
+        final answer=await diagnosis(input);if(!mounted)return;
+        await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Text(tr('معلومات إرشادية','Advisory information')),content:SingleChildScrollView(child:SelectableText(answer)),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('OK'))]));
+      }),
+      if(cloudReady)option(Icons.person_remove,'حذف الحساب السحابي','Delete cloud account',()async{
+        if(!await confirm(tr('حذف الحساب والنسخة السحابية نهائياً؟ ستبقى سجلات الجهاز المحلية.','Permanently delete your cloud account and backup? Local device records remain.')))return;
+        await deleteCloudAccount();message(tr('تم حذف الحساب السحابي','Cloud account deleted'));
+      }),
       option(Icons.emergency,'بيانات الطوارئ','Emergency contacts',()=>fields(tr('الطوارئ','Emergency'),{'roadside':tr('رقم المساعدة على الطريق','Roadside assistance'),'emergency':tr('رقم الطوارئ المحلي','Local emergency number')})),
       for(final key in ['roadside','emergency','insurancePhone','shopPhone'])if((details[key]??'').isNotEmpty) ListTile(leading:const Icon(Icons.phone),title:Text(details[key]!),onTap:()=>run(()async{final ok=await launchUrl(Uri(scheme:'tel',path:details[key]));if(!ok)message(tr('تعذر فتح الهاتف','Unable to open dialer'));})),
       option(Icons.medical_information,'دليل لمبات التحذير','Warning light guide',()async{await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Text(tr('دليل إرشادي','Safety guide')),content:Text(tr('ضغط الزيت الأحمر أو ارتفاع الحرارة: توقف بأمان وأطفئ المحرك. تحذير الفرامل: توقف بأمان واطلب المساعدة. لمبة المحرك الوامضة: تجنب القيادة واطلب التشخيص. راجع دليل السيارة؛ لا يعد هذا تشخيصاً مؤكداً.','Red oil pressure or overheating: stop safely and switch off the engine. Brake warning: stop safely and get help. Flashing check engine: avoid driving and seek diagnosis. Consult your owner manual; this is not a confirmed diagnosis.')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('OK'))]));}),

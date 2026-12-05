@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'commercial.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -59,25 +60,28 @@ class Vault {
 class AdControls {
   static bool enabled=true, native=true, fullscreen=true, open=false, reward=true;
   static bool busy=false;
+  static Map<String,dynamic>? remote;
+  static Future<void> loadRemote()async{remote=await fetchRemoteAds();await init();}
   static int transitions=0;
   static DateTime? last;
   static final history=<DateTime>[];
   static Future<void> init()async{
     final p=await SharedPreferences.getInstance();
     enabled=p.getBool('ads_enabled')??true;native=p.getBool('ads_native')??true;fullscreen=p.getBool('ads_fullscreen')??true;open=p.getBool('ads_open')??false;reward=p.getBool('ads_reward')??true;
+    final r=remote;if(r!=null){enabled=enabled&&r['enabled']!=false;native=native&&r['native']!=false;fullscreen=fullscreen&&r['fullscreen']!=false;open=open&&r['app_open']!=false;reward=reward&&r['reward']!=false;}
   }
   static Future<void> set(String key,bool value)async{
     final p=await SharedPreferences.getInstance();await p.setBool(key,value);await init();
   }
   static bool available(){
     final now=DateTime.now();history.removeWhere((d)=>now.difference(d).inMinutes>=60);
-    return enabled&&!busy&&history.length<4&&(last==null||now.difference(last!).inSeconds>=180);
+    return canShowAds&&enabled&&!busy&&history.length<4&&(last==null||now.difference(last!).inSeconds>=180);
   }
   static void mark(){last=DateTime.now();history.add(last!);}
   static InterstitialAd? cached;
   static bool loading=false;
   static void preload(){
-    if(!enabled||!fullscreen||loading||cached!=null)return;
+    if(!canShowAds||!enabled||!fullscreen||loading||cached!=null)return;
     loading=true;
     InterstitialAd.load(adUnitId:'ca-app-pub-3940256099942544/1033173712',request:const AdRequest(),adLoadCallback:InterstitialAdLoadCallback(onAdLoaded:(ad){loading=false;cached=ad;},onAdFailedToLoad:(_){loading=false;}));
   }
@@ -92,7 +96,7 @@ class AdControls {
   static bool openLoading=false;
   static DateTime? loadedOpen;
   static void preloadOpen(){
-    if(!enabled||!open||openLoading||opening!=null)return;
+    if(!canShowAds||!enabled||!open||openLoading||opening!=null)return;
     openLoading=true;
     AppOpenAd.load(adUnitId:'ca-app-pub-3940256099942544/9257395921',request:const AdRequest(),adLoadCallback:AppOpenAdLoadCallback(onAdLoaded:(a){openLoading=false;opening=a;loadedOpen=DateTime.now();},onAdFailedToLoad:(_){openLoading=false;}));
   }
@@ -115,7 +119,7 @@ class InlineNative extends StatefulWidget{
 }
 class _InlineNativeState extends State<InlineNative>{
   NativeAd? ad;bool ready=false;
-  @override void initState(){super.initState();if(!AdControls.enabled||!AdControls.native)return;
+  @override void initState(){super.initState();if(!canShowAds||!AdControls.enabled||!AdControls.native)return;
     try{ad=NativeAd(adUnitId:'ca-app-pub-3940256099942544/2247696110',request:const AdRequest(),nativeTemplateStyle:NativeTemplateStyle(templateType:TemplateType.small),listener:NativeAdListener(onAdLoaded:(_){if(mounted)setState(()=>ready=true);},onAdFailedToLoad:(a,e){a.dispose();ad=null;}));ad!.load();}catch(_){}
   }
   @override void dispose(){ad?.dispose();super.dispose();}
