@@ -16,3 +16,6 @@ Fixes PDF dependency resolution by using image 4.5.4 (pdf 3.11.3 requires image 
 
 ## V1.3.1 Build 6
 Fix for Build 5 Android Gradle configuration failure (`google_mobile_ads-5.3.1/android/build.gradle:58`, unknown property `all`). Upgrade to Google Mobile Ads 7.0.0, whose changelog explicitly includes Gradle compatibility fix #1361; pin Flutter 3.50.2 (the previously tested Flutter version). Preserve Dart analysis and tests. Upload APK immediately after APK build, before attempting the development AAB. All advertisements remain test-only. CI verification pending.
+
+## V1.3.2 Build 7
+Build 6 resolved the earlier Google Mobile Ads Gradle failure but file_picker compiled with Android API 34 while flutter_plugin_android_lifecycle requires API 36. CI installs Android platform 36 and aligns explicit older plugin compile SDK settings; minSdk and targetSdk remain unchanged. All analysis and tests stay enabled. APK artifact uploads before AAB. Pending CI verification.

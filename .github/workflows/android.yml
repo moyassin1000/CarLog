@@ -53,23 +53,46 @@ jobs:
               styles.write_text(x)
           g=Path('android/app/build.gradle.kts')
           t=g.read_text().replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true',1)
+          t=t.replace('compileSdk = flutter.compileSdkVersion','compileSdk = 36')
           t=t.replace('minSdk = flutter.minSdkVersion','minSdk = 23')
           t+='\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
           g.write_text(t)
           PY
       - run: flutter pub get
+      - name: Align Android plugin compile SDK
+        run: |
+          sdkmanager "platforms;android-36"
+          python3 - <<'PY'
+          import json,re
+          from pathlib import Path
+          from urllib.parse import unquote,urlparse
+          cfg=Path('.dart_tool/package_config.json')
+          data=json.loads(cfg.read_text())
+          for pkg in data['packages']:
+              uri=urlparse(pkg['rootUri'])
+              root=Path(unquote(uri.path)) if uri.scheme=='file' else (cfg.parent/unquote(pkg['rootUri'])).resolve()
+              for name in ('build.gradle','build.gradle.kts'):
+                  gradle=root/'android'/name
+                  if not gradle.is_file(): continue
+                  old=gradle.read_text()
+                  # Raise only explicit numeric compile SDKs below 36; do not change target/min SDK.
+                  new=re.sub(r'(\bcompileSdk(?:Version)?\s*(?:=\s*|\(\s*|\s+))([0-9]+)\b',lambda m:m[1]+str(max(int(m[2]),36)),old)
+                  if old!=new:
+                      gradle.write_text(new)
+                      print('Aligned compile SDK:',pkg['name'],gradle)
+          PY
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
       - run: flutter build apk --debug
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.3.1-Build6-APK
+          name: CarLog-V1.3.2-Build7-APK
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 7
       - run: flutter build appbundle --debug
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.3.1-Build6-AAB-dev
+          name: CarLog-V1.3.2-Build7-AAB-dev
           path: build/app/outputs/bundle/debug/app-debug.aab
           retention-days: 7
