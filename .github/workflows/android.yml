@@ -33,7 +33,23 @@ jobs:
           s=s.replace('</application>','<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713" />\n    </application>')
           s=s.replace('<application','<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <application',1)
           s=s.replace('</application>','<receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />\n    <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter></receiver>\n    </application>')
+          permissions=['ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','USE_BIOMETRIC','BLUETOOTH_CONNECT']
+          for name in permissions:
+              s=s.replace('<application','<uses-permission android:name="android.permission.'+name+'" />\n    <application',1)
+          s=s.replace('<application','<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />\n    <application',1)
+          s=s.replace('</activity>','<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="com.moyassin.carlog" android:host="login-callback"/></intent-filter></activity>',1)
+          s=s.replace('</application>','<receiver android:name=".CarLogWidget" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/carlog_widget_info"/></receiver></application>')
           p.write_text(s)
+          import shutil
+          root=Path('android/app/src/main')
+          shutil.copyfile('platform/android/MainActivity.kt',root/'kotlin/com/moyassin/carlog/MainActivity.kt')
+          for folder,src,dest in [('layout','carlog_widget.xml','carlog_widget.xml'),('xml','carlog_widget_info.xml','carlog_widget_info.xml')]:
+              target=root/'res'/folder
+              target.mkdir(parents=True,exist_ok=True)
+              shutil.copyfile('platform/android/'+src,target/dest)
+          for styles in (root/'res').glob('values*/styles.xml'):
+              x=styles.read_text().replace('@android:style/Theme.Light.NoTitleBar','Theme.AppCompat.DayNight.NoActionBar').replace('@android:style/Theme.Black.NoTitleBar','Theme.AppCompat.DayNight.NoActionBar')
+              styles.write_text(x)
           g=Path('android/app/build.gradle.kts')
           t=g.read_text().replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true',1)
           t=t.replace('minSdk = flutter.minSdkVersion','minSdk = 23')
@@ -47,11 +63,11 @@ jobs:
       - run: flutter build appbundle --debug
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.1-Build2-APK
+          name: CarLog-V1.2-Build3-APK
           path: build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.1-Build2-AAB-dev
+          name: CarLog-V1.2-Build3-AAB-dev
           path: build/app/outputs/bundle/debug/app-debug.aab
           retention-days: 7

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'advanced.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -67,7 +69,8 @@ class AdsManager {
   static DateTime? last;
   static final List<DateTime> history=[];
   static Future<bool> reward() async{
-    if(showing)return false;
+    if(showing||!AdControls.enabled||!AdControls.reward||AdControls.busy)return false;
+    AdControls.busy=true;
     showing=true;
     final c=Completer<bool>();bool earned=false;
     try{
@@ -76,7 +79,7 @@ class AdsManager {
         ad.show(onUserEarnedReward:(_,__)=>earned=true);
       },onAdFailedToLoad:(_){if(!c.isCompleted)c.complete(false);}));
       return await c.future;
-    }catch(_){return false;}finally{showing=false;}
+    }catch(_){return false;}finally{showing=false;AdControls.busy=false;}
   }
 }
 class ToolsPanel extends StatefulWidget{
@@ -151,8 +154,9 @@ class _ToolsPanelState extends State<ToolsPanel>{
     final item=result?.files.single;if(item?.path==null)return;
     final dir=Directory(p.join((await getApplicationDocumentsDirectory()).path,'carlog-docs'));await dir.create(recursive:true);
     final dest=p.join(dir.path,'${DateTime.now().microsecondsSinceEpoch}-${p.basename(item!.name)}');
-    await File(item.path!).copy(dest);
-    await widget.db.insert('documents',{'vehicle':widget.vehicle,'name':item.name,'path':dest});await load();
+    final encrypted='$dest.clvault';
+    await Vault.seal(File(item.path!),File(encrypted));
+    await widget.db.insert('documents',{'vehicle':widget.vehicle,'name':item.name,'path':encrypted});await load();
   }
   Future<void> deleteDocument(Map<String,Object?> d)async{
     if(!await confirm(tr('حذف المستند؟','Delete document?')))return;
@@ -169,8 +173,9 @@ class _ToolsPanelState extends State<ToolsPanel>{
     if(!cloudReady){message(tr('الخدمة السحابية غير مهيأة في هذا الإصدار','Cloud service not configured for this build'));return;}
     final client=Supabase.instance.client;
     final email=TextEditingController(),password=TextEditingController();
-    final choice=await showDialog<String>(context:context,builder:(c)=>AlertDialog(title:Text(tr('الحساب والنسخ السحابي','Account and cloud backup')),content:client.auth.currentUser==null?Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:email,keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email')),TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'Password'))]):Text(client.auth.currentUser!.email??''),actions:client.auth.currentUser==null?[TextButton(onPressed:()=>Navigator.pop(c,'signup'),child:Text(tr('إنشاء حساب','Sign up'))),FilledButton(onPressed:()=>Navigator.pop(c,'login'),child:Text(tr('دخول','Sign in')))]:[TextButton(onPressed:()=>Navigator.pop(c,'logout'),child:Text(tr('خروج','Sign out'))),TextButton(onPressed:()=>Navigator.pop(c,'restore'),child:Text(tr('استعادة','Restore'))),TextButton(onPressed:()=>Navigator.pop(c,'erase'),child:Text(tr('حذف النسخة','Delete backup'))),FilledButton(onPressed:()=>Navigator.pop(c,'upload'),child:Text(tr('رفع نسخة','Upload backup')))]));
+    final choice=await showDialog<String>(context:context,builder:(c)=>AlertDialog(title:Text(tr('الحساب والنسخ السحابي','Account and cloud backup')),content:client.auth.currentUser==null?Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:email,keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email')),TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'Password'))]):Text(client.auth.currentUser!.email??''),actions:client.auth.currentUser==null?[TextButton(onPressed:()=>Navigator.pop(c,'google'),child:const Text('Google')),TextButton(onPressed:()=>Navigator.pop(c,'signup'),child:Text(tr('إنشاء حساب','Sign up'))),FilledButton(onPressed:()=>Navigator.pop(c,'login'),child:Text(tr('دخول','Sign in')))]:[TextButton(onPressed:()=>Navigator.pop(c,'logout'),child:Text(tr('خروج','Sign out'))),TextButton(onPressed:()=>Navigator.pop(c,'restore'),child:Text(tr('استعادة','Restore'))),TextButton(onPressed:()=>Navigator.pop(c,'erase'),child:Text(tr('حذف النسخة','Delete backup'))),FilledButton(onPressed:()=>Navigator.pop(c,'upload'),child:Text(tr('رفع نسخة','Upload backup')))]));
     final e=email.text.trim(),pw=password.text;email.dispose();password.dispose();
+    if(choice=='google'){await client.auth.signInWithOAuth(OAuthProvider.google,redirectTo:'com.moyassin.carlog://login-callback');return;}
     if(choice=='signup'){await client.auth.signUp(email:e,password:pw);message(tr('راجع بريدك لتأكيد الحساب','Check email to confirm account'));}
     if(choice=='login'){await client.auth.signInWithPassword(email:e,password:pw);message(tr('تم تسجيل الدخول','Signed in'));}
     if(choice=='logout')await client.auth.signOut();
@@ -208,8 +213,13 @@ class _ToolsPanelState extends State<ToolsPanel>{
       option(Icons.shield,'بيانات التأمين','Insurance details',()=>fields(tr('التأمين','Insurance'),{'insurer':tr('شركة التأمين','Company'),'policy':tr('رقم الوثيقة','Policy number'),'insurancePhone':tr('رقم الهاتف','Phone')})),
       option(Icons.store,'مركز الصيانة','Service center',()=>fields(tr('مركز الصيانة','Service center'),{'shop':tr('اسم المركز','Name'),'shopAddress':tr('العنوان','Address'),'shopPhone':tr('الهاتف','Phone')})),
       option(Icons.notifications,'تفعيل إشعارات الصيانة','Enable maintenance notifications',()async{await notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();await syncReminders(widget.db,widget.ar);message(tr('تم تحديث جدول التنبيهات','Reminder schedule updated'));}),
+      option(Icons.route,'تسجيل رحلة GPS','Record GPS trip',()async{if(await Navigator.push<bool>(context,MaterialPageRoute(builder:(_)=>TripTracker(ar:widget.ar,db:widget.db,vehicle:widget.vehicle)))==true)await widget.onChanged();}),
+      option(Icons.bluetooth,'قراءة OBD-II','Read OBD-II',()async{await Navigator.push(context,MaterialPageRoute(builder:(_)=>ObdPage(ar:widget.ar)));}),
+      option(Icons.document_scanner,'استخراج نص من فاتورة','Extract invoice text',()async{await scanInvoice(context,widget.ar);}),
+      option(Icons.lock,'قفل التطبيق ببصمة أو رمز الجهاز','Device authentication lock',()async{final p=await SharedPreferences.getInstance();if(!await unlock(widget.ar)){message(tr('لم يتم التحقق','Authentication failed'));return;}final v=!(p.getBool('device_lock')??false);await p.setBool('device_lock',v);message(v?tr('تم تفعيل القفل عند فتح التطبيق','Lock enabled on next launch'):tr('تم تعطيل القفل','Lock disabled'));}),
+      option(Icons.ads_click,'إعدادات الإعلانات التجريبية','Test advertising settings',()async{await showDialog<void>(context:context,builder:(c)=>StatefulBuilder(builder:(c,set)=>AlertDialog(title:Text(tr('إعلانات تجريبية فقط','Test ads only')),content:Column(mainAxisSize:MainAxisSize.min,children:[for(final entry in {'ads_enabled':AdControls.enabled,'ads_native':AdControls.native,'ads_fullscreen':AdControls.fullscreen,'ads_open':AdControls.open,'ads_reward':AdControls.reward}.entries)SwitchListTile(title:Text(entry.key),value:entry.value,onChanged:(v)async{await AdControls.set(entry.key,v);set((){});})]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('OK'))])));if(mounted)setState((){});await widget.onChanged();}),
       option(Icons.description,'إرفاق فاتورة أو مستند','Attach invoice or document',addDocument),
-      for(final d in docs)ListTile(title:Text(d['name'] as String),leading:const Icon(Icons.insert_drive_file),onTap:()=>run(()=>Share.shareXFiles([XFile(d['path'] as String)]).then((_){})),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>run(()=>deleteDocument(d)))),
+      for(final d in docs)ListTile(title:Text(d['name'] as String),leading:const Icon(Icons.insert_drive_file),onTap:()=>run(()async{if(!await unlock(widget.ar))return;final source=File(d['path'] as String);if(!await confirm(tr('مشاركة نسخة من المستند خارج التطبيق؟','Share a copy of this document outside the app?')))return;if(source.path.endsWith('.clvault')){final dir=await getTemporaryDirectory();final out=File(p.join(dir.path,p.basename(d['name'] as String)));await out.writeAsBytes(await Vault.open(source),flush:true);try{await Share.shareXFiles([XFile(out.path)]);}finally{if(await out.exists())await out.delete();}}else{await Share.shareXFiles([XFile(source.path)]);}}),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>run(()=>deleteDocument(d)))),
       option(Icons.table_chart,'تصدير CSV (Excel)','Export CSV (Excel)',csv),
       option(Icons.picture_as_pdf,'تصدير تقرير PDF','Export PDF report',pdf),
       option(Icons.ondemand_video,'مشاهدة إعلان تجريبي اختياري','Watch optional test reward ad',()async{final ok=await AdsManager.reward();message(ok?tr('اكتمل الإعلان التجريبي','Test reward earned'):tr('لم يكتمل الإعلان','Ad not completed'));}),
@@ -219,7 +229,7 @@ class _ToolsPanelState extends State<ToolsPanel>{
       option(Icons.emergency,'بيانات الطوارئ','Emergency contacts',()=>fields(tr('الطوارئ','Emergency'),{'roadside':tr('رقم المساعدة على الطريق','Roadside assistance'),'emergency':tr('رقم الطوارئ المحلي','Local emergency number')})),
       for(final key in ['roadside','emergency','insurancePhone','shopPhone'])if((details[key]??'').isNotEmpty) ListTile(leading:const Icon(Icons.phone),title:Text(details[key]!),onTap:()=>run(()async{final ok=await launchUrl(Uri(scheme:'tel',path:details[key]));if(!ok)message(tr('تعذر فتح الهاتف','Unable to open dialer'));})),
       option(Icons.medical_information,'دليل لمبات التحذير','Warning light guide',()async{await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Text(tr('دليل إرشادي','Safety guide')),content:Text(tr('ضغط الزيت الأحمر أو ارتفاع الحرارة: توقف بأمان وأطفئ المحرك. تحذير الفرامل: توقف بأمان واطلب المساعدة. لمبة المحرك الوامضة: تجنب القيادة واطلب التشخيص. راجع دليل السيارة؛ لا يعد هذا تشخيصاً مؤكداً.','Red oil pressure or overheating: stop safely and switch off the engine. Brake warning: stop safely and get help. Flashing check engine: avoid driving and seek diagnosis. Consult your owner manual; this is not a confirmed diagnosis.')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('OK'))]));}),
-      option(Icons.privacy_tip,'الخصوصية','Privacy',()async{await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Text(tr('خصوصية CarLog','CarLog privacy')),content:Text(tr('البيانات محفوظة محلياً. الإعلانات الحالية تجريبية. مشاركة التقارير أو رفع النسخة السحابية يتم بطلبك فقط. المستندات ليست مشفرة بشكل مستقل. النسخ المحلية تحتوي بيانات شخصية؛ احفظها بأمان.','Records are stored locally. Ads are test ads. Sharing reports or uploading cloud backups requires your action. Documents are not separately encrypted. Backups contain personal data; keep them secure.')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('OK'))]));}),
+      option(Icons.privacy_tip,'الخصوصية','Privacy',()async{await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Text(tr('خصوصية CarLog','CarLog privacy')),content:Text(tr('البيانات محفوظة محلياً. الإعلانات الحالية تجريبية. مشاركة التقارير أو رفع النسخة السحابية يتم بطلبك فقط. المرفقات الجديدة مشفرة محلياً، والمرفقات القديمة قد تبقى غير مشفرة. النسخ المحلية تحتوي بيانات شخصية؛ احفظها بأمان.','Records are stored locally. Ads are test ads. Sharing reports or uploading cloud backups requires your action. New attachments are encrypted locally; legacy attachments may remain unencrypted. Backups contain personal data; keep them secure.')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('OK'))]));}),
     ]);
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'extras.dart';
+import 'advanced.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
@@ -18,9 +19,10 @@ Future<void> main() async {
       await setupExtras(db);
     });
   await initServices();
+  await AdControls.init();
   runApp(CarLog(db: db, prefs: prefs));
   // Test-only ads; initialization must not block local functionality.
-  try { await MobileAds.instance.initialize(); } catch (_) {}
+  try { await MobileAds.instance.initialize(); AdControls.preload(); AdControls.preloadOpen(); } catch (_) {}
 }
 
 class CarLog extends StatefulWidget {
@@ -58,9 +60,11 @@ class _EntryState extends State<Entry> with SingleTickerProviderStateMixin {
   Future<void> enter() async {
     if(busy)return;
     setState(()=>busy=true);
+    if(!await protectedEntry(widget.ar)){if(mounted)setState(()=>busy=false);return;}
+    if(!mounted)return;
     if(MediaQuery.disableAnimationsOf(context)){widget.onEnter();return;}
     await anim.forward(from:0).orCancel.catchError((Object _){});
-    if(mounted) widget.onEnter();
+    if(mounted){await AdControls.showOpening();if(mounted)widget.onEnter();}
   }
   @override Widget build(BuildContext context)=>Scaffold(body:SafeArea(child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
     SizedBox(width:300,height:280,child:AnimatedBuilder(animation:anim,builder:(context,_){
@@ -102,6 +106,9 @@ class _GarageState extends State<Garage> {
     final r=id==null?<Map<String,Object?>>[]:await widget.db.query('records',where:'vehicle=?',whereArgs:[id],orderBy:'day DESC,id DESC');
     if(mounted)setState((){cars=c;selected=id;records=r;loading=false;});
     await syncReminders(widget.db,widget.ar);
+    final selectedCar=c.where((x)=>x['id']==id).firstOrNull;
+    final dueCount=r.where((x){final k=x['dueOdo'] as int?;final d=DateTime.tryParse(x['due'] as String? ?? '');return (k!=null&&k<=((selectedCar?['odo'] as int?)??0))||(d!=null&&!d.isAfter(DateTime.now()));}).length;
+    await updateHomeWidget((selectedCar?['odo'] as int?)??0,dueCount);
   }
   Map<String,Object?>? get car => cars.where((c)=>c['id']==selected).firstOrNull;
   int get odo => (car?['odo'] as int?)??0;
@@ -184,13 +191,13 @@ class _GarageState extends State<Garage> {
             if(tab==3)summary(tr('إجمالي المصروفات','Total expenses'),total(records).toStringAsFixed(2),Icons.payments),
             if(tab==2)summary(tr('إجمالي الوقود (لتر)','Total fuel (L)'),filtered.fold<double>(0,(s,r)=>s+(r['liters'] as num).toDouble()).toStringAsFixed(1),Icons.local_gas_station),
             if(filtered.isEmpty)Padding(padding:const EdgeInsets.all(24),child:Text(tr('لا توجد سجلات بعد','No records yet'),textAlign:TextAlign.center)),
-            for(final r in filtered)row(r),
+            for(int i=0;i<filtered.length;i++)... [row(filtered[i]),if((i+1)%8==0 && AdControls.enabled && AdControls.native)const InlineNative()],
           ],
         ])),
-        if(tab!=4 && cars.isNotEmpty) const TestBanner(),
+        if(tab!=4 && cars.isNotEmpty && AdControls.enabled) const TestBanner(),
       ]),
       floatingActionButton:cars.isEmpty||tab==4?null:FloatingActionButton.extended(onPressed:()=>addRecord(tab==2?'fuel':tab==3?'expense':'maintenance'),icon:const Icon(Icons.add),label:Text(tr('إضافة سجل','Add record'))),
-      bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState((){tab=i;search='';}),destinations:[
+      bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i){final old=tab;setState((){tab=i;search='';});if(old!=i&&i==0&&cars.isNotEmpty)AdControls.transition();},destinations:[
         NavigationDestination(icon:const Icon(Icons.dashboard),label:tr('الرئيسية','Home')),NavigationDestination(icon:const Icon(Icons.build),label:tr('الصيانة','Service')),NavigationDestination(icon:const Icon(Icons.local_gas_station),label:tr('الوقود','Fuel')),NavigationDestination(icon:const Icon(Icons.payments),label:tr('المصروفات','Expenses')),NavigationDestination(icon:const Icon(Icons.more_horiz),label:tr('المزيد','More')),
       ]));
   }
