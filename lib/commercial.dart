@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'ad_config.dart';
 import 'dart:convert';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,14 +7,15 @@ import 'package:sqflite/sqflite.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 // Never change to production until actual ad identifiers and privacy messages are configured.
-const testAdsOnly=true;
-bool canShowAds=testAdsOnly;
+bool get testAdsOnly=>!AdConfig.live;
+bool canShowAds=false;
 Future<void> refreshConsent()async{
   final done=Completer<void>();
   Future<void> finish()async{
-    try{canShowAds=testAdsOnly||await ConsentInformation.instance.canRequestAds();}catch(_){canShowAds=testAdsOnly;}
+    try{canShowAds=testAdsOnly||(AdConfig.validAppId&&await ConsentInformation.instance.canRequestAds());}catch(_){canShowAds=testAdsOnly;}
     if(!done.isCompleted)done.complete();
   }
+  if(testAdsOnly){canShowAds=true;return;}
   try{
     ConsentInformation.instance.requestConsentInfoUpdate(ConsentRequestParameters(),(){
       ConsentForm.loadAndShowConsentFormIfRequired((_)=>finish());
@@ -25,7 +27,7 @@ Future<bool> privacyOptions()async{
   final c=Completer<bool>();
   try{
     ConsentForm.showPrivacyOptionsForm((error)async{
-      try{canShowAds=testAdsOnly||await ConsentInformation.instance.canRequestAds();}catch(_){}
+      try{canShowAds=testAdsOnly||(AdConfig.validAppId&&await ConsentInformation.instance.canRequestAds());}catch(_){}
       if(!c.isCompleted)c.complete(error==null);
     });
     return await c.future.timeout(const Duration(seconds:15),onTimeout:()=>false);

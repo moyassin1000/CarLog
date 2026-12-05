@@ -98,7 +98,7 @@ jobs:
       - run: flutter build apk --debug
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.3.3-Build8-APK
+          name: CarLog-V1.4.0-Build9-APK
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 7
@@ -106,16 +106,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp build/app/outputs/flutter-apk/app-debug.apk CarLog-V1.3.3-Build8.apk
-          sha256sum CarLog-V1.3.3-Build8.apk > CarLog-V1.3.3-Build8.apk.sha256
-          if gh release view v1.3.3-build8 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v1.3.3-build8 CarLog-V1.3.3-Build8.apk CarLog-V1.3.3-Build8.apk.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          cp build/app/outputs/flutter-apk/app-debug.apk CarLog-V1.4.0-Build9.apk
+          sha256sum CarLog-V1.4.0-Build9.apk > CarLog-V1.4.0-Build9.apk.sha256
+          if gh release view v1.4.0-build9 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v1.4.0-build9 CarLog-V1.4.0-Build9.apk CarLog-V1.4.0-Build9.apk.sha256 --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create v1.3.3-build8 CarLog-V1.3.3-Build8.apk CarLog-V1.3.3-Build8.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CarLog V1.3.3 Build 8 (test APK)" --notes "Debug-signed Android test build. Test advertising only. Not a production Play Store release." --prerelease
+            gh release create v1.4.0-build9 CarLog-V1.4.0-Build9.apk CarLog-V1.4.0-Build9.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CarLog V1.4.0 Build 9 (test APK)" --notes "Debug-signed Android test build. Test advertising only. Not a production Play Store release." --prerelease
           fi
       - run: flutter build appbundle --debug
       - uses: actions/upload-artifact@v4
         with:
-          name: CarLog-V1.3.3-Build8-AAB-dev
+          name: CarLog-V1.4.0-Build9-AAB-dev
           path: build/app/outputs/bundle/debug/app-debug.aab
           retention-days: 7

@@ -22,3 +22,6 @@ Build 6 resolved the earlier Google Mobile Ads Gradle failure but file_picker co
 
 ## V1.3.3 Build 8
 Build 7 stopped because sdkmanager was not in PATH. CI now locates the executable via the Android SDK root, skips installation when API 36 is already present, and retains the Flutter default app compile SDK. After a verified APK build and tests, CI publishes the debug APK and SHA-256 file as a GitHub prerelease for direct download without ZIP. This is a public test build, not a production signed release. CI verification pending.
+
+## V1.4.0 Build 9
+New Material 3 visual system, gradient vehicle dashboard, quick action grid, categorized expandable tools, filters by category and month, EV/fuel separation, service interval calculator, trip/fuel/tire pressure calculators and per-vehicle persisted travel checklist. AdMob centralized identifiers via build defines, test-only debug builds, guarded live release mode, UMP consent, safer placements, optional rewarded summary and configuration guide in docs/ADMOB.md. Public CI remains debug/test only. Production signing and AdMob account configuration still required. No new paid services enabled. Hardware and usability testing pending.

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'commercial.dart';
+import 'ad_config.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -63,6 +64,7 @@ class AdControls {
   static Map<String,dynamic>? remote;
   static Future<void> loadRemote()async{remote=await fetchRemoteAds();await init();}
   static int transitions=0;
+  static final DateTime sessionStart=DateTime.now();
   static DateTime? last;
   static final history=<DateTime>[];
   static Future<void> init()async{
@@ -75,15 +77,15 @@ class AdControls {
   }
   static bool available(){
     final now=DateTime.now();history.removeWhere((d)=>now.difference(d).inMinutes>=60);
-    return canShowAds&&enabled&&!busy&&history.length<4&&(last==null||now.difference(last!).inSeconds>=180);
+    return now.difference(sessionStart).inSeconds>=180&&canShowAds&&enabled&&!busy&&history.length<4&&(last==null||now.difference(last!).inSeconds>=180);
   }
   static void mark(){last=DateTime.now();history.add(last!);}
   static InterstitialAd? cached;
   static bool loading=false;
   static void preload(){
-    if(!canShowAds||!enabled||!fullscreen||loading||cached!=null)return;
+    if(!canShowAds||!enabled||!fullscreen||loading||cached!=null||AdConfig.interstitial.isEmpty)return;
     loading=true;
-    InterstitialAd.load(adUnitId:'ca-app-pub-3940256099942544/1033173712',request:const AdRequest(),adLoadCallback:InterstitialAdLoadCallback(onAdLoaded:(ad){loading=false;cached=ad;},onAdFailedToLoad:(_){loading=false;}));
+    InterstitialAd.load(adUnitId:AdConfig.interstitial,request:const AdRequest(),adLoadCallback:InterstitialAdLoadCallback(onAdLoaded:(ad){loading=false;cached=ad;},onAdFailedToLoad:(_){loading=false;}));
   }
   static void transition(){
     transitions++;
@@ -96,9 +98,9 @@ class AdControls {
   static bool openLoading=false;
   static DateTime? loadedOpen;
   static void preloadOpen(){
-    if(!canShowAds||!enabled||!open||openLoading||opening!=null)return;
+    if(!canShowAds||!enabled||!open||openLoading||opening!=null||AdConfig.appOpen.isEmpty)return;
     openLoading=true;
-    AppOpenAd.load(adUnitId:'ca-app-pub-3940256099942544/9257395921',request:const AdRequest(),adLoadCallback:AppOpenAdLoadCallback(onAdLoaded:(a){openLoading=false;opening=a;loadedOpen=DateTime.now();},onAdFailedToLoad:(_){openLoading=false;}));
+    AppOpenAd.load(adUnitId:AdConfig.appOpen,request:const AdRequest(),adLoadCallback:AppOpenAdLoadCallback(onAdLoaded:(a){openLoading=false;opening=a;loadedOpen=DateTime.now();},onAdFailedToLoad:(_){openLoading=false;}));
   }
   static Future<void> showOpening()async{
     final p=await SharedPreferences.getInstance();
@@ -119,11 +121,11 @@ class InlineNative extends StatefulWidget{
 }
 class _InlineNativeState extends State<InlineNative>{
   NativeAd? ad;bool ready=false;
-  @override void initState(){super.initState();if(!canShowAds||!AdControls.enabled||!AdControls.native)return;
-    try{ad=NativeAd(adUnitId:'ca-app-pub-3940256099942544/2247696110',request:const AdRequest(),nativeTemplateStyle:NativeTemplateStyle(templateType:TemplateType.small),listener:NativeAdListener(onAdLoaded:(_){if(mounted)setState(()=>ready=true);},onAdFailedToLoad:(a,e){a.dispose();ad=null;}));ad!.load();}catch(_){}
+  @override void initState(){super.initState();if(!canShowAds||!AdControls.enabled||!AdControls.native||AdConfig.native.isEmpty)return;
+    try{ad=NativeAd(adUnitId:AdConfig.native,request:const AdRequest(),nativeTemplateStyle:NativeTemplateStyle(templateType:TemplateType.small),listener:NativeAdListener(onAdLoaded:(_){if(mounted)setState(()=>ready=true);},onAdFailedToLoad:(a,e){a.dispose();ad=null;}));ad!.load();}catch(_){}
   }
   @override void dispose(){ad?.dispose();super.dispose();}
-  @override Widget build(BuildContext context)=>ready&&ad!=null&&AdControls.enabled&&AdControls.native?SizedBox(height:120,child:AdWidget(ad:ad!)):const SizedBox.shrink();
+  @override Widget build(BuildContext context)=>ready&&ad!=null&&canShowAds&&AdControls.enabled&&AdControls.native?SizedBox(height:120,child:AdWidget(ad:ad!)):const SizedBox.shrink();
 }
 class TripTracker extends StatefulWidget{
   const TripTracker({super.key,required this.ar,required this.db,required this.vehicle});
